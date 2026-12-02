@@ -86,6 +86,8 @@ als Spalten nebeneinander**. Die Einstellungen sind eingeklappt, oben steht eine
      ③ *Reaction checklist* (jede Reaction mit Häkchen *started* / *done*, Fortschrittsbalken pro Stufe,
      „All started“ / „All done“), ④ *Close month*. Oben stehen Kosten → Wert = erwarteter Profit.
    - **Preise:** Ein Schalter Buy / Split / Sell gilt für den ganzen Planer.
+   - **✎ Change month** neben dem Monatsnamen verschiebt einen Monat (z. B. wenn du später
+     anfängst); auf Wunsch wandern die folgenden Monate mit. Aufträge, Lager und Häkchen bleiben.
    - **Gewinn ohne Doppelzählung:** Kosten eines Monats = Einkäufe + Wert der *eigenen
      Zwischenprodukte*, die aus dem Lager verbraucht werden (Simple-Produkte in Complex-Jobs,
      Complex-Produkte in Komponenten). Die Monatsgewinne eines Durchlaufs ergeben zusammen genau

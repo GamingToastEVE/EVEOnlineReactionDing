@@ -154,6 +154,8 @@
   .stage { background: var(--accent); color: #15110a; border-radius: 4px; padding: 0 7px; font-size: 12px; }
 
   /* ---------- planner v2 ---------- */
+  .move-month { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0 4px; padding: 10px; border: 1px dashed var(--accent); border-radius: 8px; }
+  .month-head h2 #editMonth { font-size: 12px; font-weight: 500; }
   .stepper .short, .mobile-only, small.sub.phone { display: none; }
   .stack { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
   small.sub { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; margin-top: 1px; }
@@ -958,6 +960,8 @@ function monthName(id, short) {
   const [y, m] = id.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleString("en-US", { month: short ? "short" : "long", year: "numeric" });
 }
+function addMonths(id, n) { const [y, m] = id.split("-").map(Number); const t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, "0")}`; }
+function monthDiff(a, b) { const [ya, ma] = a.split("-").map(Number), [yb, mb] = b.split("-").map(Number); return (yb * 12 + mb) - (ya * 12 + ma); }
 function nextId(id) { const [y, m] = id.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; }
 // search-as-you-type list for reactions/components (the same in every browser, unlike <datalist>)
 function attachSuggest(input, items, onPick) {
@@ -1096,7 +1100,14 @@ async function renderPlanner() {
 
 function monthHeadHtml(month, p) {
   const runs = runMonths(month.orders, kindMap());
-  let html = `<div class="month-head"><div><h2>${monthName(month.id)} <span class="badge ${month.closed ? "" : "open"}">${month.closed ? "closed" : "open"}</span></h2>
+  const later = state.campaign.months.length - 1 - state.monthIndex;
+  const editor = state.editMonth ? `<div class="move-month">
+      <label class="field">Move ${monthName(month.id, true)} to<input type="month" id="mvMonth" value="${month.id}"></label>
+      ${later ? `<label class="field inline"${tipAttr("Keeps the order: the following months move by the same number of months.")}><input type="checkbox" id="mvLater" checked> also move the ${later} later month${later > 1 ? "s" : ""}</label>` : ""}
+      <button class="btn primary small" id="mvOk">Move</button><button class="btn ghost small" id="mvCancel">Cancel</button>
+      <span class="note small" id="mvMsg"></span></div>` : "";
+  let html = `<div class="month-head"><div><h2>${monthName(month.id)} <span class="badge ${month.closed ? "" : "open"}">${month.closed ? "closed" : "open"}</span>
+    <button class="btn small ghost" id="editMonth"${tipAttr("Change the month, e.g. if you started later than planned. Your orders, stock and ticks stay.")}>✎ Change month</button></h2>${editor}
     <div class="muted small">${orderCount(month.orders) ? `New run started this month · ${runs} month${runs > 1 ? "s" : ""} long (until ${monthName(Array.from({ length: runs - 1 }).reduce(nextId, month.id), true)})` : "No new run this month"}
     ${p && p.waves.stage2 && p.stage2.length ? ` · continues the run of ${monthName(p.waves.stage2, true)}` : ""}
     ${p && p.waves.stage3 && p.stage3.length ? ` · components of the run of ${monthName(p.waves.stage3, true)}` : ""}</div></div>`;
@@ -1329,8 +1340,8 @@ function overviewHtml() {
   const runs = c.months.map((m, i) => ({ m, i, len: runMonths(m.orders, kindOf) })).filter(x => x.len);
   if (runs.length) {
     const last = Math.max(...runs.map(x => x.i + x.len - 1), c.months.length - 1);
-    const ids = []; let id = c.months[0].id;
-    for (let i = 0; i <= last; i++) { ids.push(id); id = nextId(id); }
+    const ids = c.months.map(m => m.id);
+    while (ids.length <= last) ids.push(nextId(ids[ids.length - 1]));
     const cur = state.campaign.months.findIndex(m => !m.closed);
     html += `<div class="card"><h3>Runs</h3><div class="tablewrap"><table class="gantt"><thead><tr><th class="left">Run</th>${ids.map(x => `<th>${monthName(x, true)}</th>`).join("")}</tr></thead><tbody>`
       + runs.map(x => {
@@ -1651,6 +1662,24 @@ function bindPlanner(items) {
     readMonth(); state.steps[curMonth().id] = b.dataset.step || b.dataset.goto; render(); window.scrollTo({ top: 0, behavior: "smooth" });
   };
   for (const b of document.querySelectorAll("[data-create]")) b.onclick = () => $("createPlan").click();
+  if ($("editMonth")) $("editMonth").onclick = () => { readMonth(); state.editMonth = !state.editMonth; render(); if ($("mvMonth")) $("mvMonth").focus(); };
+  if ($("mvCancel")) $("mvCancel").onclick = () => { state.editMonth = false; render(); };
+  if ($("mvOk")) $("mvOk").onclick = () => {
+    const months = state.campaign.months, i = state.monthIndex, to = $("mvMonth").value;
+    const all = $("mvLater") ? $("mvLater").checked : true;
+    const say = t => { $("mvMsg").textContent = t; };
+    if (!/^\d{4}-\d{2}$/.test(to || "")) return say("Pick a month.");
+    const delta = monthDiff(months[i].id, to);
+    if (!delta) { state.editMonth = false; return render(); }
+    if (i > 0 && to <= months[i - 1].id) return say(`Must be after ${monthName(months[i - 1].id)}.`);
+    if (!all && i + 1 < months.length && to >= months[i + 1].id) return say(`Must be before ${monthName(months[i + 1].id)} – or also move the later months.`);
+    const moved = all ? months.slice(i) : [months[i]];
+    const steps = {};
+    for (const m of moved) { const nid = addMonths(m.id, delta); if (state.steps[m.id]) steps[nid] = state.steps[m.id]; m.id = nid; }
+    Object.assign(state.steps, steps);
+    state.editMonth = false;
+    calcMonth(undefined, {}, false).then(() => status(`Moved to ${monthName(to)} and saved.`));
+  };
   if ($("addProduced")) $("addProduced").onclick = () => {
     const lines = Object.entries(prevProduced()).map(([n, q]) => `${n}\t${q}`).join("\n");
     $("stock").value = ($("stock").value.trim() ? $("stock").value.trim() + "\n" : "") + lines;
